@@ -13,7 +13,7 @@ module PlaceCalendar
     abstract def list_events(user_id : String?, calendar_id : String? = nil, **options) : Array(Event)
     abstract def list_events(user_id : String?, response : HTTP::Client::Response) : Array(Event)
 
-    abstract def get_event(user_id : String?, id : String, **options) : Event?
+    abstract def get_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Event?
     abstract def create_event(user_id : String?, event : Event, calendar_id : String? = nil, **options) : Event?
     # `notify_existing_attendees` is honoured by Office365 only: when false, an
     # attendee-only update is sent so existing attendees are not emailed and

@@ -212,8 +212,9 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def get_event(user_id : String?, id : String, calendar_id : String = "primary", **options) : Event?
-      if event = calendar(user_id).event(id, calendar_id)
+    def get_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Event?
+      event_calendar_id = calendar_id || "primary"
+      if event = calendar(user_id).event(id, event_calendar_id)
         event.to_place_calendar
       else
         nil
