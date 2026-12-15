@@ -51,7 +51,8 @@ module PlaceCalendar
 
     getter? delegated_access : Bool
 
-    def auth(sub = @sub) : ::Google::Auth
+    def auth(sub : String? = @sub) : ::Google::Auth
+      sub ||= @sub
       if auth = @static_auth
         auth
       elsif @file_path.empty?
@@ -147,7 +148,7 @@ module PlaceCalendar
       end
     end
 
-    def list_calendars(mail : String, **options) : Array(Calendar)
+    def list_calendars(mail : String?, **options) : Array(Calendar)
       only_writable = options[:only_writable]? || false
       calendars = only_writable ? calendar(mail).calendar_list(::Google::Access::Writer) : calendar(mail).calendar_list
       if calendars
@@ -166,7 +167,7 @@ module PlaceCalendar
     end
 
     def list_events_request(
-      user_id : String,
+      user_id : String?,
       calendar_id : String? = nil,
       period_start : Time = Time.local.at_beginning_of_day,
       period_end : Time? = nil,
@@ -181,7 +182,7 @@ module PlaceCalendar
     end
 
     def list_events(
-      user_id : String,
+      user_id : String?,
       calendar_id : String? = nil,
       period_start : Time = Time.local.at_beginning_of_day,
       period_end : Time? = nil,
@@ -201,7 +202,7 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def list_events(user_id : String, response : HTTP::Client::Response) : Array(Event)
+    def list_events(user_id : String?, response : HTTP::Client::Response) : Array(Event)
       if events = calendar(user_id).events(response)
         events.items.map(&.to_place_calendar)
       else
@@ -211,7 +212,7 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def get_event(user_id : String, id : String, calendar_id : String = "primary", **options) : Event?
+    def get_event(user_id : String?, id : String, calendar_id : String = "primary", **options) : Event?
       if event = calendar(user_id).event(id, calendar_id)
         event.to_place_calendar
       else
@@ -223,7 +224,7 @@ module PlaceCalendar
 
     alias EntryPoint = ::Google::Calendar::EntryPoint
 
-    def create_event(user_id : String, event : Event, calendar_id : String? = nil, **options) : Event?
+    def create_event(user_id : String?, event : Event, calendar_id : String? = nil, **options) : Event?
       new_event = if meeting_url = event.online_meeting_url
                     meeting_uri = URI.parse meeting_url
                     meeting_type = meeting_uri.host.try &.starts_with?("meet.") ? "hangoutsMeet" : "addOn"
@@ -281,7 +282,7 @@ module PlaceCalendar
     # NOTE: `notify_existing_attendees` is an Office365-specific option (Google
     # has no equivalent of notifying only newly added attendees) and is ignored
     # here, accepted only to keep a consistent interface across providers.
-    def update_event(user_id : String, event : Event, calendar_id : String? = nil, notify_existing_attendees : Bool = true, **options) : Event?
+    def update_event(user_id : String?, event : Event, calendar_id : String? = nil, notify_existing_attendees : Bool = true, **options) : Event?
       calendar_id ||= "primary"
       params = event_params(event, calendar_id).merge(event_id: event.id)
       updated_event = calendar(user_id).update(**params)
@@ -290,7 +291,7 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def delete_event(user_id : String, id : String, calendar_id : String? = nil, **options) : Bool
+    def delete_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Bool
       calendar_id ||= "primary"
       notify_option = options[:notify]? ? ::Google::UpdateGuests::All : ::Google::UpdateGuests::None
       if calendar(user_id).delete(id, calendar_id, notify_option)
@@ -302,7 +303,7 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def decline_event(user_id : String, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
+    def decline_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
       calendar_id ||= "primary"
       notify_option = notify ? ::Google::UpdateGuests::All : ::Google::UpdateGuests::None
       calendar(user_id).decline(id, calendar_id, notify_option, comment)
@@ -310,7 +311,7 @@ module PlaceCalendar
       handle_google_exception(ex)
     end
 
-    def accept_event(user_id : String, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
+    def accept_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
       calendar_id ||= "primary"
       notify_option = notify ? ::Google::UpdateGuests::All : ::Google::UpdateGuests::None
       calendar(user_id).accept(id, calendar_id, notify_option, comment)
@@ -328,7 +329,7 @@ module PlaceCalendar
       @directory ||= ::Google::Directory.new(auth: auth, domain: @domain)
     end
 
-    def calendar(sub = @sub)
+    def calendar(sub : String? = @sub)
       ::Google::Calendar.new(auth: auth(sub))
     end
 

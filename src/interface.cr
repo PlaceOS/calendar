@@ -6,22 +6,22 @@ module PlaceCalendar
     abstract def get_user(id : String, **options) : User?
     abstract def get_user_by_email(email : String, **options) : User?
     abstract def get_user_photo_data(id : String, pixel_width : Int32? = nil, **options) : Download?
-    abstract def list_calendars(mail : String, **options) : Array(Calendar)
+    abstract def list_calendars(mail : String?, **options) : Array(Calendar)
     abstract def get_calendar(id : String, **options) : Calendar
 
-    abstract def list_events_request(user_id : String, calendar_id : String? = nil, **options) : HTTP::Request
-    abstract def list_events(user_id : String, calendar_id : String? = nil, **options) : Array(Event)
-    abstract def list_events(user_id : String, response : HTTP::Client::Response) : Array(Event)
+    abstract def list_events_request(user_id : String?, calendar_id : String? = nil, **options) : HTTP::Request
+    abstract def list_events(user_id : String?, calendar_id : String? = nil, **options) : Array(Event)
+    abstract def list_events(user_id : String?, response : HTTP::Client::Response) : Array(Event)
 
-    abstract def get_event(user_id : String, id : String, **options) : Event?
-    abstract def create_event(user_id : String, event : Event, calendar_id : String? = nil, **options) : Event?
+    abstract def get_event(user_id : String?, id : String, **options) : Event?
+    abstract def create_event(user_id : String?, event : Event, calendar_id : String? = nil, **options) : Event?
     # `notify_existing_attendees` is honoured by Office365 only: when false, an
     # attendee-only update is sent so existing attendees are not emailed and
     # only newly added attendees are notified. Other providers ignore it.
-    abstract def update_event(user_id : String, event : Event, calendar_id : String? = nil, notify_existing_attendees : Bool = true, **options) : Event?
-    abstract def delete_event(user_id : String, id : String, calendar_id : String? = nil, **options) : Bool
-    abstract def accept_event(user_id : String, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
-    abstract def decline_event(user_id : String, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
+    abstract def update_event(user_id : String?, event : Event, calendar_id : String? = nil, notify_existing_attendees : Bool = true, **options) : Event?
+    abstract def delete_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Bool
+    abstract def accept_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
+    abstract def decline_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
     abstract def list_attachments(user_id : String, event_id : String, calendar_id : String? = nil, **options) : Array(Attachment)
     abstract def get_attachment(user_id : String, event_id : String, id : String, calendar_id : String? = nil, **options) : Attachment?
     abstract def create_attachment(user_id : String, event_id : String, attachment : Attachment, calendar_id : String? = nil, **options) : Attachment?
