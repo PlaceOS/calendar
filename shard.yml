@@ -9,7 +9,7 @@ authors:
 dependencies:
   office365:
     github: PlaceOS/office365
-    branch: fix/me-calendar-events
+    version: ">= 1.28.0"
 
   google:
     github: PlaceOS/google
