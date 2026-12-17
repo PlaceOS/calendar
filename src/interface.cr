@@ -2,6 +2,11 @@ module PlaceCalendar
   record Download, payload : Bytes, etag : String? = nil, last_modified : Time? = nil
 
   abstract class Interface
+    # The email of the user a delegated access token belongs to.
+    # Office365 requests their own mailbox through Graph `/me` when this is
+    # set, and reports it as the mailbox of the events and calendars returned.
+    property current_user : String? = nil
+
     abstract def list_users(query : String? = nil, limit : Int32? = nil, **options) : Array(User)
     abstract def get_user(id : String, **options) : User?
     abstract def get_user_by_email(email : String, **options) : User?

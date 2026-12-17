@@ -128,6 +128,71 @@ describe PlaceCalendar::Office365 do
     client.decline_event(nil, "1234").should be_true
   end
 
+  it "reports the current user's email as the mailbox of /me requests" do
+    # drop the /me stubs of the examples above, their calendar has an owner
+    WebMock.reset
+
+    event_json = Office365::Event.new(
+      starts_at: Time.utc(2020, 1, 1, 10),
+      ends_at: Time.utc(2020, 1, 1, 10, 30),
+      subject: "Current user meeting",
+    ).to_json
+    events_json = %({"value":[#{event_json}]})
+
+    WebMock.stub(:post, "https://graph.microsoft.com/v1.0/me/calendar/events").to_return(event_json)
+    WebMock.stub(:get, "https://graph.microsoft.com/v1.0/me/calendar/events/1234").to_return(event_json)
+    WebMock.stub(:patch, "https://graph.microsoft.com/v1.0/me/calendar/events/1234").to_return(event_json)
+    WebMock.stub(:get, /graph\.microsoft\.com\/v1\.0\/me\/calendar\/calendarView/).to_return(events_json)
+    WebMock.stub(:get, "https://graph.microsoft.com/v1.0/me/calendars")
+      .to_return(%({"value":[{"id":"cal-123","name":"Primary","canEdit":true,"isDefaultCalendar":true}]}))
+
+    client = PlaceCalendar::Client.new(PlaceCalendar::Office365.new("delegated-token", delegated_access: true))
+    client.current_user = "Guest@external.com"
+    event = PlaceCalendar::Event.new
+    event.id = "1234"
+    event.title = "Current user meeting"
+    event.event_start = Time.utc(2020, 1, 1, 10)
+    event.event_end = Time.utc(2020, 1, 1, 10, 30)
+    period_start = Time.utc(2020, 1, 1)
+    period_end = Time.utc(2020, 1, 2)
+
+    # a nil mailbox and the current user's own email are both requested via /me
+    {nil, "guest@external.com"}.each do |user_id|
+      client.create_event(user_id: user_id, event: event).not_nil!.mailbox.should eq("Guest@external.com")
+      client.get_event(user_id, "1234").not_nil!.mailbox.should eq("Guest@external.com")
+      client.get_event(user_id, "1234", calendar_id: "guest@external.com").not_nil!.mailbox.should eq("Guest@external.com")
+      client.update_event(user_id: user_id, event: event).not_nil!.mailbox.should eq("Guest@external.com")
+      client.list_events(user_id, nil, period_start: period_start, period_end: period_end).map(&.mailbox).should eq(["Guest@external.com"])
+      client.list_calendars(user_id).map(&.id).should eq(["Guest@external.com"])
+    end
+
+    # batched responses are parsed without a request
+    response = HTTP::Client::Response.new(200, body: events_json)
+    client.list_events(nil, response).map(&.mailbox).should eq(["Guest@external.com"])
+    client.list_events("room@example.com", response).map(&.mailbox).should eq(["room@example.com"])
+  end
+
+  it "keeps /users requests for other mailboxes and when no current user is set" do
+    event_json = Office365::Event.new(
+      starts_at: Time.utc(2020, 1, 1, 10),
+      ends_at: Time.utc(2020, 1, 1, 10, 30),
+      subject: "Room meeting",
+    ).to_json
+    WebMock.stub(:get, "https://graph.microsoft.com/v1.0/users/room%40example.com/calendar/events/1234").to_return(event_json)
+    WebMock.stub(:get, "https://graph.microsoft.com/v1.0/users/guest%40external.com/calendar/events/1234").to_return(event_json)
+
+    client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
+    client.get_event("guest@external.com", "1234").not_nil!.mailbox.should eq("guest@external.com")
+
+    client.current_user = "guest@external.com"
+    client.get_event("guest@external.com", "1234", calendar_id: "room@example.com").not_nil!.mailbox.should eq("room@example.com")
+
+    # without delegated access the mailbox is always requested by address
+    service = PlaceCalendar::Office365.new("app-token")
+    service.current_user = "guest@external.com"
+    service.get_event("guest@external.com", "1234").not_nil!.mailbox.should eq("guest@external.com")
+  end
+
   it "builds /me and /users calendar event paths for delegated access" do
     client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
     period_start = Time.utc(2020, 1, 1, 0, 0)

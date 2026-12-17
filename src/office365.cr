@@ -153,13 +153,14 @@ module PlaceCalendar
     def list_calendars(mail : String?, **options) : Array(Calendar)
       only_writable = options[:only_writable]? || false
       mail = mail.try(&.downcase)
+      mailbox, owner = current_user_mailbox(mail)
 
-      if calendars = client.list_calendars(mail).value
+      if calendars = client.list_calendars(mailbox).value
         calendars.compact_map do |calendar|
           if only_writable
-            calendar.to_place_calendar(mail) if calendar.can_edit?
+            calendar.to_place_calendar(owner) if calendar.can_edit?
           else
-            calendar.to_place_calendar(mail)
+            calendar.to_place_calendar(owner)
           end
         end
       else
@@ -169,6 +170,21 @@ module PlaceCalendar
       handle_office365_exception(ex)
     end
 
+    # Splits a mailbox into the one to request and the one to report.
+    # With delegated access the token owner's mailbox (nil or `current_user`) is
+    # requested through Graph `/me`, a nil request mailbox, and still reported
+    # as `current_user` so events and calendars say which mailbox they are from.
+    protected def current_user_mailbox(mailbox : String?) : Tuple(String?, String?)
+      return {mailbox, mailbox} unless delegated_access?
+
+      owner = current_user
+      return {mailbox, mailbox} unless owner
+      return {nil, owner} if mailbox.nil? || mailbox.downcase == owner.downcase
+      {mailbox, mailbox}
+    end
+
+    # Returns the mailbox to request, the calendar id and the mailbox the
+    # results belong to (see `current_user_mailbox`).
     protected def extract_user_calendar_params(user_id : String?, calendar_id : String?)
       if delegated_access?
         mailbox = user_id
@@ -181,7 +197,8 @@ module PlaceCalendar
         calendar_id = nil
       end
       raise ArgumentError.new("mailbox required without delegated access") if !delegated_access? && mailbox.nil?
-      {mailbox, calendar_id}
+      mailbox, owner = current_user_mailbox(mailbox)
+      {mailbox, calendar_id, owner}
     end
 
     def list_events_request(
@@ -195,7 +212,7 @@ module PlaceCalendar
       **options,
     ) : HTTP::Request
       filter_string = AzureADFilter::Parser.parse(filter).to_s if filter
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, _ = extract_user_calendar_params(user_id, calendar_id)
       client.list_events_request(**options.merge(mailbox: mailbox, calendar_id: calendar_id, period_start: period_start, period_end: period_end, ical_uid: ical_uid, filter: filter_string))
     rescue ex : ::Office365::Exception
       handle_office365_exception(ex)
@@ -213,9 +230,9 @@ module PlaceCalendar
     ) : Array(Event)
       filter_string = AzureADFilter::Parser.parse(filter).to_s if filter
       # TODO: support showDeleted, silently ignoring for now. Currently calendarView only returns non cancelled events
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, owner = extract_user_calendar_params(user_id, calendar_id)
       if events = client.list_events(**options.merge(mailbox: mailbox, calendar_id: calendar_id, period_start: period_start, period_end: period_end, ical_uid: ical_uid, filter: filter_string))
-        events.value.map(&.to_place_calendar(mailbox))
+        events.value.map(&.to_place_calendar(owner))
       else
         [] of Event
       end
@@ -225,7 +242,8 @@ module PlaceCalendar
 
     def list_events(user_id : String?, response : HTTP::Client::Response) : Array(Event)
       if events = client.list_events(response)
-        events.value.map(&.to_place_calendar(user_id))
+        owner = current_user_mailbox(user_id)[1]
+        events.value.map(&.to_place_calendar(owner))
       else
         [] of Event
       end
@@ -234,38 +252,38 @@ module PlaceCalendar
     end
 
     def create_event(user_id : String?, event : Event, calendar_id : String? = nil, **options) : Event?
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, owner = extract_user_calendar_params(user_id, calendar_id)
       params = event_params(event).merge(mailbox: mailbox, calendar_id: calendar_id)
 
       new_event = client.create_event(**params)
 
-      new_event.to_place_calendar(mailbox)
+      new_event.to_place_calendar(owner)
     rescue ex : ::Office365::Exception
       handle_office365_exception(ex)
     end
 
     def get_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Event?
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, owner = extract_user_calendar_params(user_id, calendar_id)
       if event = client.get_event(id: id, mailbox: mailbox, calendar_id: calendar_id)
-        event.to_place_calendar(mailbox)
+        event.to_place_calendar(owner)
       end
     rescue ex : ::Office365::Exception
       handle_office365_exception(ex)
     end
 
     def update_event(user_id : String?, event : Event, calendar_id : String? = nil, notify_existing_attendees : Bool = true, **options) : Event?
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, owner = extract_user_calendar_params(user_id, calendar_id)
       o365_event = ::Office365::Event.new(**event_params(event))
 
       if updated_event = client.update_event(**options.merge(mailbox: mailbox, calendar_id: calendar_id, event: o365_event, notify_existing_attendees: notify_existing_attendees))
-        updated_event.to_place_calendar(mailbox)
+        updated_event.to_place_calendar(owner)
       end
     rescue ex : ::Office365::Exception
       handle_office365_exception(ex)
     end
 
     def delete_event(user_id : String?, id : String, calendar_id : String? = nil, **options) : Bool
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, _ = extract_user_calendar_params(user_id, calendar_id)
       # TODO: Silently ignoring notify from options. o365 doesn't offer option to notify on deletion
       client.delete_event(mailbox: mailbox, calendar_id: calendar_id, id: id) || false
     rescue ex : ::Office365::Exception
@@ -273,7 +291,7 @@ module PlaceCalendar
     end
 
     def decline_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, _ = extract_user_calendar_params(user_id, calendar_id)
       begin
         client.decline_event(mailbox: mailbox, calendar_id: calendar_id, id: id, notify: notify, comment: comment)
       rescue ::Office365::Exception
@@ -285,7 +303,7 @@ module PlaceCalendar
     end
 
     def accept_event(user_id : String?, id : String, calendar_id : String? = nil, notify : Bool = true, comment : String? = nil, **options) : Bool
-      mailbox, calendar_id = extract_user_calendar_params(user_id, calendar_id)
+      mailbox, calendar_id, _ = extract_user_calendar_params(user_id, calendar_id)
       response = client.accept_event(mailbox: mailbox, calendar_id: calendar_id, id: id, notify: notify, comment: comment)
       response
     rescue ex : ::Office365::Exception
