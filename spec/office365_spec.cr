@@ -193,6 +193,38 @@ describe PlaceCalendar::Office365 do
     service.get_event("guest@external.com", "1234").not_nil!.mailbox.should eq("guest@external.com")
   end
 
+  it "requests availability through /me for the delegated current user" do
+    WebMock.reset
+    requests = [] of String
+    schedule = %({"value":[{"scheduleId":"room@example.com","scheduleItems":[]}]})
+    WebMock.stub(:post, "https://graph.microsoft.com/v1.0/me/calendar/getSchedule").to_return do |request|
+      requests << request.path
+      HTTP::Client::Response.new(200, body: schedule)
+    end
+    WebMock.stub(:post, "https://graph.microsoft.com/v1.0/users/guest%40external.com/calendar/getSchedule").to_return do |request|
+      requests << request.path
+      HTTP::Client::Response.new(200, body: schedule)
+    end
+
+    starts_at = Time.utc(2020, 1, 1, 10)
+    ends_at = starts_at + 1.hour
+    client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
+
+    # without a current user the mailbox is requested by address
+    client.get_availability("guest@external.com", ["room@example.com"], starts_at, ends_at).map(&.calendar).should eq(["room@example.com"])
+    requests.should eq(["/v1.0/users/guest%40external.com/calendar/getSchedule"])
+
+    client.current_user = "Guest@external.com"
+    client.get_availability("guest@external.com", ["room@example.com"], starts_at, ends_at).map(&.calendar).should eq(["room@example.com"])
+    requests.last.should eq("/v1.0/me/calendar/getSchedule")
+
+    # not delegated: always by address
+    service = PlaceCalendar::Office365.new("app-token")
+    service.current_user = "guest@external.com"
+    service.get_availability("guest@external.com", ["room@example.com"], starts_at, ends_at)
+    requests.last.should eq("/v1.0/users/guest%40external.com/calendar/getSchedule")
+  end
+
   it "builds /me and /users calendar event paths for delegated access" do
     client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
     period_start = Time.utc(2020, 1, 1, 0, 0)
