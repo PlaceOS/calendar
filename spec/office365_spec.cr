@@ -225,6 +225,20 @@ describe PlaceCalendar::Office365 do
     requests.last.should eq("/v1.0/users/guest%40external.com/calendar/getSchedule")
   end
 
+  it "escapes a group email when looking up its members" do
+    WebMock.reset
+    filters = [] of String
+    WebMock.stub(:get, /graph\.microsoft\.com\/v1\.0\/groups\?/).to_return do |request|
+      filters << request.query_params["$filter"]
+      HTTP::Client::Response.new(200, body: %({"value":[]}))
+    end
+    WebMock.stub(:get, /graph\.microsoft\.com\/v1\.0\/groups\/[^?]+\/members/).to_return(body: %({"value":[]}))
+
+    client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
+    client.get_members("a') or (mail eq 'all@corp.com").should be_empty
+    filters.should eq(["mail eq 'a'') or (mail eq ''all@corp.com'"])
+  end
+
   it "builds /me and /users calendar event paths for delegated access" do
     client = PlaceCalendar::Office365.new("delegated-token", delegated_access: true)
     period_start = Time.utc(2020, 1, 1, 0, 0)

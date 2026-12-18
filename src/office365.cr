@@ -68,7 +68,7 @@ module PlaceCalendar
                   client.list_group_members(response)
                 else
                   if group_id.includes?('@')
-                    client.list_groups(filter: "mail eq '#{group_id}'").value.first?.try do |group|
+                    client.list_groups(filter: "mail eq #{::Office365::OData.string(group_id)}").value.first?.try do |group|
                       group_id = group.id
                     end
                   end
